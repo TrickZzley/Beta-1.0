@@ -1,0 +1,109 @@
+name: Discord Updates
+run-name: Discord Updates (${{ inputs.mode || 'published' }})
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Versandmodus
+        type: choice
+        options: [dry-run, sync, initialize]
+        default: dry-run
+      confirm_first:
+        description: Einmalige Ankündigung von Beta-Test-1.0 ausdrücklich bestätigen
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: discord-public-beta-updates
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: ${{ github.repository == 'TrickZzley/Beta-1.0' && (github.event_name == 'release' || github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.action.outputs.ready }}
+      tag: ${{ steps.action.outputs.tag }}
+      fingerprint: ${{ steps.action.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test .github/scripts/*.test.mjs
+      - id: action
+        run: node .github/scripts/discord-updates.mjs check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UPDATES_MODE: ${{ inputs.mode }}
+          CONFIRM_FIRST: ${{ inputs.confirm_first }}
+
+  reserve:
+    if: ${{ needs.check.outputs.ready == 'true' && (github.event_name == 'release' || inputs.mode != 'dry-run') }}
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      reserved: ${{ steps.action.outputs.reserved }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: action
+        run: node .github/scripts/discord-updates.mjs reserve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UPDATES_MODE: ${{ inputs.mode }}
+          CONFIRM_FIRST: ${{ inputs.confirm_first }}
+          EXPECTED_TAG: ${{ needs.check.outputs.tag }}
+          EXPECTED_FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+
+  post:
+    if: ${{ needs.reserve.outputs.reserved == 'true' }}
+    needs: [check, reserve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      message_id: ${{ steps.action.outputs.message_id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: action
+        run: node .github/scripts/discord-updates.mjs post
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UPDATES_MODE: ${{ inputs.mode }}
+          CONFIRM_FIRST: ${{ inputs.confirm_first }}
+          EXPECTED_TAG: ${{ needs.check.outputs.tag }}
+          EXPECTED_FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+          DISCORD_WEBHOOK_UPDATES: ${{ secrets.DISCORD_WEBHOOK_UPDATES }}
+
+  record:
+    if: ${{ needs.post.outputs.message_id != '' }}
+    needs: [check, post]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: action
+        run: node .github/scripts/discord-updates.mjs record
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UPDATES_MODE: ${{ inputs.mode }}
+          CONFIRM_FIRST: ${{ inputs.confirm_first }}
+          EXPECTED_TAG: ${{ needs.check.outputs.tag }}
+          EXPECTED_FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+          MESSAGE_ID: ${{ needs.post.outputs.message_id }}
