@@ -189,11 +189,12 @@ export async function run({mode,id,confirmed,event,github,discord,pause=delay}) 
 }
 
 async function githubRequest(endpoint,token) {
-  const response=await fetch(api+endpoint,{
-    headers:token?{...headers,Authorization:'Bearer '+token}:headers,
-    signal:AbortSignal.timeout(15000),redirect:'error'
-  });
-  guard(response.ok,'GitHub-Prüfung fehlgeschlagen (HTTP '+response.status+').');
+  const url=api+endpoint;
+  const options={signal:AbortSignal.timeout(15000),redirect:'error'};
+  let response=await fetch(url,{...options,headers:token?{...headers,Authorization:'Bearer '+token}:headers});
+  // These endpoints in the public download repository also support anonymous reads.
+  if(token && response.status===403) response=await fetch(url,{...options,headers});
+  guard(response.ok,'GitHub-Prüfung '+endpoint.split('?')[0]+' fehlgeschlagen (HTTP '+response.status+').');
   return response.json();
 }
 
@@ -212,11 +213,11 @@ async function download(url,size) {
 
 function makeGitHub(env) {
   return {
-    latest:()=>githubRequest('/releases/latest'),download,
+    latest:()=>githubRequest('/releases/latest',env.GITHUB_TOKEN),download,
     async list() {
       const results=[];
       for(let page=1;page<=10;page++){
-        const entries=await githubRequest('/releases?per_page=100&page='+page);
+        const entries=await githubRequest('/releases?per_page=100&page='+page,env.GITHUB_TOKEN);
         results.push(...entries);
         if(entries.length<100) return results;
       }
@@ -230,7 +231,11 @@ function makeGitHub(env) {
       guard(current.display_title===initTitle && current.event==='workflow_dispatch','Unerwarteter Initialisierungslauf.');
       for(let page=1;page<=10;page++){
         const {workflow_runs:runs}=await githubRequest('/actions/workflows/discord-download.yml/runs?event=workflow_dispatch&branch=main&per_page=100&page='+page,env.GITHUB_TOKEN);
-        guard(!runs.some(run=>run.display_title===initTitle && run.run_number<current.run_number),
+        // This one historical run failed on a GitHub read before any Discord request.
+        // Every other earlier initialization, even a failed run, blocks another POST.
+        const failedBeforeDiscord = run => run.id===49428437386 && run.conclusion==='failure' &&
+          run.head_sha==='8c3c3e3a6783a0cb0d44af6e3079a1043345fbb0';
+        guard(!runs.some(run=>run.display_title===initTitle && run.run_number<current.run_number && !failedBeforeDiscord(run)),
           'Es gab bereits einen Initialisierungsversuch. Discord-Beitrag manuell prüfen und keine Nachricht erneut erzeugen.');
         if(runs.length<100) return;
       }
