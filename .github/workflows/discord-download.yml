@@ -1,0 +1,70 @@
+name: Discord Download-Beitrag
+run-name: Discord Download (${{ github.event_name == 'release' && 'published' || inputs.mode }})
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Prüfen, einmalig anlegen oder vorhandenen Beitrag synchronisieren
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - initialize
+          - sync
+      confirm_initialize:
+        description: Ich bestätige, dass noch kein neuer Webhook-Beitrag vorhanden ist
+        type: boolean
+        default: false
+
+concurrency:
+  group: discord-beta-download
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'TrickZzley/Beta-1.0' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: node --test .github/scripts/discord-download.test.mjs
+      - name: Öffentlichen Download ohne Discord-Zugriff prüfen
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run'
+        run: node .github/scripts/discord-download.mjs
+        env:
+          DOWNLOAD_MODE: dry-run
+
+  update:
+    needs: check
+    if: github.event_name == 'release' || inputs.mode == 'sync' || inputs.mode == 'initialize'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Einmalig anlegen oder Download-Beitrag aktualisieren
+        id: discord
+        run: node .github/scripts/discord-download.mjs
+        env:
+          DOWNLOAD_MODE: ${{ inputs.mode }}
+          CONFIRM_INITIALIZE: ${{ inputs.confirm_initialize }}
+          DISCORD_DOWNLOAD_MESSAGE_ID: ${{ vars.DISCORD_DOWNLOAD_MESSAGE_ID }}
+          DISCORD_WEBHOOK_DOWNLOAD: ${{ secrets.DISCORD_WEBHOOK_DOWNLOAD }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Nachrichten-ID des initialen Beitrags festhalten
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'initialize' && steps.discord.outputs.message_id != ''
+        run: printf 'Initialisierte Nachrichten-ID *%s*\n' "$MESSAGE_ID" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          MESSAGE_ID: ${{ steps.discord.outputs.message_id }}
