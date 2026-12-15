@@ -124,7 +124,7 @@ export function render({version,previous,updated}) {
     '',
     '## 🧩 Installation',
     'Nach dem Download findest du die vollständige Anleitung hier:',
-    '➡️ **#installation**'
+    '➡️ **<#1544747036908326952>**'
   ].join('\n');
 }
 
@@ -173,7 +173,11 @@ export async function run({mode,id,confirmed,event,github,discord,pause=delay}) 
   if(mode==='dry-run') return {status:'verified',...fields};
   if(mode==='sync') {
     const message=await discord.get(id);
-    const saved=readMessage(message.content);
+    // Only the original download message may migrate from its exact plain-text footer.
+    const normalized = id==='1582191728159367178' && message.content?.endsWith('\n➡️ **#installation**')
+      ? message.content.slice(0,-'\n➡️ **#installation**'.length)+'\n➡️ **<#1544747036908326952>**'
+      : message.content;
+    const saved=readMessage(normalized);
     if(compareVersions(saved.version,fields.version)>0 || dateKey(saved.updated)>dateKey(fields.updated)) return {status:'would-downgrade'};
     if(message.content===content) return {status:'unchanged',id};
   }

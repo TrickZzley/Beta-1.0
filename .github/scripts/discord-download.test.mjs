@@ -90,7 +90,7 @@ test('missing ID, deleted message, changed text and duplicate fields never post 
   const deleted=fixture();
   deleted.options.discord.get=async()=>{throw Error('Discord GET fehlgeschlagen (HTTP 404).');};
   await assert.rejects(run(deleted.options),/404/);
-  const changed=fixture({message:render(previousFields).replace('#installation','#anderer-kanal')});
+  const changed=fixture({message:render(previousFields).replace('1544747036908326952','1544747036908326000')});
   await assert.rejects(run(changed.options),/statische Inhalt/);
   const duplicate=fixture({message:render(previousFields)+'\n'+render(previousFields).split('\n')[7]});
   await assert.rejects(run(duplicate.options),/Feldformat/);
@@ -168,4 +168,20 @@ test('Discord wrapper rejects unauthorized URLs and does not expose a failed req
     !error.message.includes('fake-token'));
   const stranger=makeDiscord(secret,async()=>({ok:true,json:async()=>({webhook_id:'999999999999999999',id:messageId})}));
   await assert.rejects(stranger.get(messageId),/erwarteten Webhook-Beitrag/);
+});
+
+test('only the original download post can migrate its plain installation footer',async()=>{
+  const existing=render(fields).replace('<#1544747036908326952>','#installation');
+  const unrelated=fixture({message:existing});
+  await assert.rejects(run(unrelated.options),/statische Inhalt/);
+  assert.deepEqual(unrelated.writes,[]);
+  const original=fixture({message:existing});
+  original.options.id='1582191728159367178';
+  const result=await run(original.options);
+  assert.equal(result.status,'updated');
+  assert.equal(original.writes.length,1);
+  assert.equal(original.writes[0].method,'PATCH');
+  assert.equal(original.writes[0].id,original.options.id);
+  assert.equal(original.writes[0].body.content,render(fields));
+  assert.deepEqual(original.writes[0].body.allowed_mentions,{parse:[]});
 });
