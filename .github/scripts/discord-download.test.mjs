@@ -37,7 +37,7 @@ test('dry-run verifies bytes and Vienna dates without Discord calls',async()=>{
   const {options,counts,writes}=fixture({mode:'dry-run'});
   options.discord=null;
   assert.deepEqual(await run(options),{status:'verified',...fields});
-  assert.equal(counts.downloads,1);
+  assert.equal(counts.downloads,2);
   assert.equal(counts.gets,0);
   assert.deepEqual(writes,[]);
 });
@@ -61,7 +61,11 @@ test('initialize is authorized once, uses the current layout and suppresses ment
 
 test('sync changes exactly three fields and uses PATCH on the single configured ID',async()=>{
   const {options,writes}=fixture();
-  assert.deepEqual(await run(options),{status:'updated',id:messageId});
+  const outcome=await run(options);
+  assert.equal(outcome.status,'updated');
+  assert.equal(outcome.id,messageId);
+  assert.equal(outcome.proof.messageId,messageId);
+  assert.equal(outcome.proof.tag,'beta-test-1.2');
   assert.equal(writes.length,1);
   assert.equal(writes[0].method,'PATCH');
   assert.equal(writes[0].id,messageId);
@@ -147,7 +151,7 @@ test('Discord wrapper uses wait=true and distinguishes GET, PATCH and POST',asyn
   const requests=[];
   const mock=makeDiscord('https://discord.com/api/webhooks/'+hookId+'/fake-token',async(url,request)=>{
     requests.push({url:url.pathname,query:url.search,method:request.method,body:request.body});
-    return {ok:true,json:async()=>({webhook_id:hookId,id:messageId,content:request.body&&JSON.parse(request.body).content})};
+    return {ok:true,json:async()=>({webhook_id:hookId,channel_id:'1544747006981971998',id:messageId,content:request.body&&JSON.parse(request.body).content})};
   });
   const payload={content:render(fields),allowed_mentions:{parse:[]}};
   await mock.get(messageId);

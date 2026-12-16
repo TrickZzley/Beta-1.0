@@ -20,8 +20,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  download:
+    if: ${{ github.repository == 'TrickZzley/Beta-1.0' && (github.event_name == 'release' || (github.ref == 'refs/heads/main' && inputs.mode != 'dry-run')) }}
+    uses: ./.github/workflows/discord-download.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      mode: sync
+    secrets:
+      DISCORD_WEBHOOK_DOWNLOAD: ${{ secrets.DISCORD_WEBHOOK_DOWNLOAD }}
+
   check:
-    if: ${{ github.repository == 'TrickZzley/Beta-1.0' && (github.event_name == 'release' || github.ref == 'refs/heads/main') }}
+    needs: download
+    if: ${{ always() && github.repository == 'TrickZzley/Beta-1.0' && (needs.download.result == 'success' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'dry-run')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -38,13 +50,14 @@ jobs:
       - id: action
         run: node .github/scripts/discord-updates.mjs check
         env:
+          DOWNLOAD_RECEIPT: ${{ needs.download.outputs.receipt }}
           GITHUB_TOKEN: ${{ github.token }}
           UPDATES_MODE: ${{ inputs.mode }}
           CONFIRM_FIRST: ${{ inputs.confirm_first }}
 
   reserve:
     if: ${{ needs.check.outputs.ready == 'true' && (github.event_name == 'release' || inputs.mode != 'dry-run') }}
-    needs: check
+    needs: [download, check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -58,6 +71,7 @@ jobs:
       - id: action
         run: node .github/scripts/discord-updates.mjs reserve
         env:
+          DOWNLOAD_RECEIPT: ${{ needs.download.outputs.receipt }}
           GITHUB_TOKEN: ${{ github.token }}
           UPDATES_MODE: ${{ inputs.mode }}
           CONFIRM_FIRST: ${{ inputs.confirm_first }}
@@ -66,7 +80,7 @@ jobs:
 
   post:
     if: ${{ needs.reserve.outputs.reserved == 'true' }}
-    needs: [check, reserve]
+    needs: [download, check, reserve]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -80,6 +94,7 @@ jobs:
       - id: action
         run: node .github/scripts/discord-updates.mjs post
         env:
+          DOWNLOAD_RECEIPT: ${{ needs.download.outputs.receipt }}
           GITHUB_TOKEN: ${{ github.token }}
           UPDATES_MODE: ${{ inputs.mode }}
           CONFIRM_FIRST: ${{ inputs.confirm_first }}

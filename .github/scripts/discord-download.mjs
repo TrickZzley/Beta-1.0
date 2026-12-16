@@ -81,10 +81,8 @@ export async function verifyLatest(release,download) {
   guard(bytes.length===stable.size && bytes.subarray(0,4).equals(Buffer.from([0x50,0x4b,3,4])) &&
     (!stable.digest || digest===stable.digest) && (!original.digest || digest===original.digest),
   'Permanenter Link liefert nicht die erwartete ZIP.');
-  if(!original.digest || !stable.digest) {
-    const source=await download(original.url,original.size);
-    guard(source.length===original.size && sha(source)===digest,'Die ZIP-Dateien sind nicht bytegleich.');
-  }
+  const source=await download(original.url,original.size);
+  guard(source.length===original.size && sha(source)===digest,'Die ZIP-Dateien sind nicht bytegleich.');
   if(version==='1.0') guard(stable.size===firstSize && digest===firstHash,'Die freigegebene Beta 1.0 wurde nicht bestätigt.');
   return {metadata,digest};
 }
@@ -167,9 +165,10 @@ export async function run({mode,id,confirmed,event,github,discord,pause=delay}) 
   if(event && !betaVersion(event)) return {status:'ignored-event'};
   const release=await currentForEvent(github.latest,event,pause);
   if(!release) return {status:'superseded-event'};
-  const {metadata}=await verifyLatest(release,github.download);
+  const {metadata,digest}=await verifyLatest(release,github.download);
   const fields={version:metadata.version,previous:previousVersion(release,await github.list()),updated:dateFormat.format(metadata.time)};
   const content=render(fields);
+  const proof={releaseId:release.id,tag:release.tag_name,digest,messageId:id};
   if(mode==='dry-run') return {status:'verified',...fields};
   if(mode==='sync') {
     const message=await discord.get(id);
@@ -179,7 +178,7 @@ export async function run({mode,id,confirmed,event,github,discord,pause=delay}) 
       : message.content;
     const saved=readMessage(normalized);
     if(compareVersions(saved.version,fields.version)>0 || dateKey(saved.updated)>dateKey(fields.updated)) return {status:'would-downgrade'};
-    if(message.content===content) return {status:'unchanged',id};
+    if(message.content===content) return {status:'unchanged',id,proof};
   }
   const rechecked=await github.latest();
   if(!rechecked || rechecked.id!==release.id || JSON.stringify(assetsFor(rechecked))!==JSON.stringify(metadata))
@@ -189,7 +188,7 @@ export async function run({mode,id,confirmed,event,github,discord,pause=delay}) 
     return {status:'initialized',id:message.id};
   }
   await discord.patch(id,payload(content));
-  return {status:'updated',id};
+  return {status:'updated',id,proof};
 }
 
 async function githubRequest(endpoint,token) {
@@ -268,7 +267,7 @@ export function makeDiscord(secret,fetchRequest=fetch) {
     guard(response.ok,'Discord '+method+' fehlgeschlagen (HTTP '+response.status+').');
     let message;
     try { message=await response.json(); } catch { throw new Error('Discord-Antwort konnte nicht bestätigt werden.'); }
-    guard(message.webhook_id===webhookId && typeof message.id==='string' &&
+    guard(message.webhook_id===webhookId && message.channel_id==='1544747006981971998' && typeof message.id==='string' &&
       messagePattern.test(message.id) && (!id || id===message.id) && (!body || message.content===body.content),
     'Discord antwortete nicht mit dem erwarteten Webhook-Beitrag.');
     return message;
@@ -294,6 +293,7 @@ async function main(env) {
   if(result.id && env.GITHUB_OUTPUT) {
     const {appendFile}=await import('node:fs/promises');
     await appendFile(env.GITHUB_OUTPUT,'message_id='+result.id+'\n');
+    if(result.proof) await appendFile(env.GITHUB_OUTPUT,'receipt='+JSON.stringify(result.proof)+'\n');
   }
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {extractChangelog,makeDiscord,makePlan,record,render,reserve,send} from './discord-updates.mjs';
+import {extractChangelog,makeDiscord,makePlan,record,render,requireDownloadReceipt,reserve,send} from './discord-updates.mjs';
 
 const channel='1544747086006980699';
 const webhookId='1544747086006980799';
@@ -133,4 +133,14 @@ test('Fehler und Redirects geben keine Webhook-URL oder Token preis',async()=>{
   const redirects=makeDiscord(secret,async()=>new Response(secret,{status:302}));
   await assert.rejects(redirects.post('Test'),error=>!error.message.includes('syntheticSecret') && /302/.test(error.message));
   assert.throws(()=>makeDiscord(secret+'\n'));
+});
+
+test('Updates require the confirmed Download message for the exact release and bytes',async()=>{
+  const plan=await planFor(release());
+  const proof={releaseId:1234,tag:'beta-test-1.1',digest:zipDigest,messageId:'1582191728159367178'};
+  assert.doesNotThrow(()=>requireDownloadReceipt(plan,proof));
+  for(const wrong of [null,{...proof,releaseId:1233},{...proof,tag:'beta-test-1.0'},
+    {...proof,digest:'a'.repeat(64)},{...proof,messageId:''}]) {
+    assert.throws(()=>requireDownloadReceipt(plan,wrong),/Download-Beitrag/);
+  }
 });

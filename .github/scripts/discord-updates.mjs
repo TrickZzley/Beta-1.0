@@ -118,7 +118,13 @@ export async function makePlan({mode,event,confirmed,github,pause=delay}) {
   catch { throw new CheckError('Der anonyme Download oder die Beta-Assets konnten nicht bestätigt werden.'); }
   const key=releaseKey(release);
   const fingerprint=createHash('sha256').update(JSON.stringify([key,digest,content])).digest('hex');
-  return {tag:release.tag_name,content,key,fingerprint};
+  return {tag:release.tag_name,releaseId:release.id,digest,content,key,fingerprint};
+}
+
+export function requireDownloadReceipt(plan,receipt) {
+  requireCheck(receipt?.releaseId===plan.releaseId && receipt.tag===plan.tag &&
+    receipt.digest===plan.digest && snowflake.test(receipt.messageId??''),
+  'Der bestätigte Download-Beitrag passt nicht zur aktuell geprüften Beta.');
 }
 
 export async function reserve(store,plan,run) {
@@ -255,6 +261,7 @@ async function main(env,stage) {
   }
   const plan=await makePlan({mode,event:published?payload.release:null,
     confirmed:env.CONFIRM_FIRST==='true' && env.GITHUB_ACTOR_ID==='168263188' && run.attempt==='1',github});
+  if(plan && mode!=='dry-run') requireDownloadReceipt(plan,JSON.parse(env.DOWNLOAD_RECEIPT||'null'));
   if(stage==='check') {
     await output('ready',Boolean(plan));
     if(plan) {

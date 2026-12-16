@@ -2,8 +2,18 @@ name: Discord Download-Beitrag
 run-name: Discord Download (${{ github.event_name == 'release' && 'published' || inputs.mode }})
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+    secrets:
+      DISCORD_WEBHOOK_DOWNLOAD:
+        required: true
+    outputs:
+      receipt:
+        description: Bestätigter Download-Beleg für die geprüfte Beta
+        value: ${{ jobs.update.outputs.receipt }}
   workflow_dispatch:
     inputs:
       mode:
@@ -50,6 +60,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      receipt: ${{ steps.discord.outputs.receipt }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
